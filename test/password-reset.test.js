@@ -85,6 +85,9 @@ test('password reset is private, expiring, single-use and invalidates old refres
   assert.equal(firstLink.origin, origin);
   assert.equal(firstLink.pathname, '/UserLogin/reset-password');
   assert.equal(firstLink.search, '');
+  assert.ok(emails[0].html.includes(`href="${firstLink.href}"`));
+  assert.ok(emails[0].html.includes(`src="${origin}/assets/image/logo.png"`));
+  assert.match(emails[0].html, /This link expires in 30 minutes/);
   const expiredToken = firstLink.hash.slice(1);
   const user = await User.collection.findOne({ _id: userId });
   assert.equal(user.passwordResetTokenHash, createHash('sha256').update(expiredToken).digest('hex'));
