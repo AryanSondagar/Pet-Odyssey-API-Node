@@ -46,6 +46,12 @@ test('password reset is private, expiring, single-use and invalidates old refres
   const authUrl = `http://127.0.0.1:${server.address().port}/api/auth`;
   const csrfResponse = await fetch(`${authUrl}/csrf`);
   const { csrfToken } = await csrfResponse.json();
+  const reusedCsrfResponse = await fetch(`${authUrl}/csrf`, {
+    headers: { Cookie: `csrfToken=${csrfToken}` },
+  });
+  assert.deepEqual(await reusedCsrfResponse.json(), { csrfToken });
+  assert.equal(reusedCsrfResponse.headers.get('set-cookie'), null);
+
   const post = (path, body, extraCookie = '') => fetch(`${authUrl}/${path}`, {
     method: 'POST',
     headers: {

@@ -6,7 +6,7 @@ const { env } = require('../../config/env');
 const { User } = require('../users');
 const RefreshSession = require('./refreshSession.model');
 const passwordResetEmail = require('./password-reset-email');
-const { createCsrfToken, csrfCookieOptions } = require('../../common/utils/csrf');
+const { createCsrfToken, csrfCookieOptions, isValidCsrfToken } = require('../../common/utils/csrf');
 
 const ACCESS_TOKEN_TTL = '15m';
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -34,8 +34,13 @@ const hashToken = (token) =>
 
 exports.getCsrfToken = (req, res, next) => {
   try {
-    const csrfToken = createCsrfToken();
     res.set('Cache-Control', 'no-store');
+    const existingToken = req.cookies?.csrfToken;
+    if (isValidCsrfToken(existingToken)) {
+      return res.json({ csrfToken: existingToken });
+    }
+
+    const csrfToken = createCsrfToken();
     res.cookie('csrfToken', csrfToken, csrfCookieOptions());
     return res.json({ csrfToken });
   } catch (error) {
