@@ -1,13 +1,17 @@
 const bcrypt = require('bcryptjs');
 const crypto = require('crypto');
+const { setTimeout: delay } = require('node:timers/promises');
 const jwt = require('jsonwebtoken');
 const { env } = require('../../config/env');
 const { User } = require('../users');
 const RefreshSession = require('./refreshSession.model');
+const passwordResetEmail = require('./password-reset-email');
 const { createCsrfToken, csrfCookieOptions } = require('../../common/utils/csrf');
 
 const ACCESS_TOKEN_TTL = '15m';
 const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = passwordResetEmail.resetLifetimeMinutes * 60 * 1000;
+const PASSWORD_RESET_COOLDOWN_MS = 60 * 1000;
 const ACCESS_COOKIE = 'accessToken';
 const REFRESH_COOKIE = 'refreshToken';
 
@@ -80,6 +84,7 @@ const createRefreshSession = async (user) => {
     userId: user._id,
     tokenHash: hashToken(refreshToken),
     expiresAt,
+    sessionVersion: user.sessionVersion,
   });
 
   return { refreshToken, expiresAt };
@@ -145,6 +150,76 @@ exports.login = async (req, res) => {
   }
 };
 
+exports.forgotPassword = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!passwordResetEmail.isConfigured) {
+    return res.status(503).json({ message: 'Password reset email is currently unavailable.' });
+  }
+
+  const { email } = req.body;
+  const token = crypto.randomBytes(32).toString('base64url');
+  const expiresAt = Date.now() + PASSWORD_RESET_TTL_MS;
+
+  try {
+    // Reserve the email send atomically so concurrent requests respect the cooldown.
+    const result = await User.updateOne({
+      email,
+      $or: [
+        { passwordResetExpiresAt: { $exists: false } },
+        { passwordResetExpiresAt: { $lte: new Date(expiresAt - PASSWORD_RESET_COOLDOWN_MS) } },
+      ],
+    }, {
+      $set: {
+        passwordResetTokenHash: hashToken(token),
+        passwordResetExpiresAt: new Date(expiresAt),
+      },
+    });
+
+    // Wait equally for the delivery attempt, including when there is no matching account.
+    const wait = delay(passwordResetEmail.deliveryTimeoutMs + 100);
+    if (result.modifiedCount === 1) {
+      await passwordResetEmail.sendPasswordResetEmail(email, token).catch((error) => {
+        console.error('Password reset email delivery failed:', error.message);
+      });
+    }
+    await wait;
+    return res.status(202).json({ message: 'If an account exists for that email, you’ll receive a password reset link.' });
+  } catch (error) {
+    console.error('Password reset request failed:', error.name);
+    return res.status(503).json({ message: 'Password reset email is currently unavailable.' });
+  }
+};
+
+exports.resetPassword = async (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const { token, password } = req.body;
+  const tokenHash = hashToken(token);
+  const validReset = () => ({
+    passwordResetTokenHash: tokenHash,
+    passwordResetExpiresAt: { $gt: new Date() },
+  });
+  const invalidLink = () => res.status(400).json({ message: 'This password reset link is invalid or has expired.' });
+
+  try {
+    if (!await User.exists(validReset())) return invalidLink();
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    // Consume the token and invalidate refresh sessions in the same write as the password change.
+    const result = await User.updateOne(validReset(), {
+      $set: { password: hashedPassword },
+      $unset: { passwordResetTokenHash: '', passwordResetExpiresAt: '' },
+      $inc: { sessionVersion: 1 },
+    });
+    if (result.modifiedCount !== 1) return invalidLink();
+
+    clearAuthCookies(res);
+    return res.json({ message: 'Password reset successfully.' });
+  } catch (error) {
+    console.error('Password reset failed:', error.name);
+    return res.status(500).json({ message: 'Unable to reset your password.' });
+  }
+};
+
 exports.refresh = async (req, res) => {
   const refreshToken = req.cookies && req.cookies[REFRESH_COOKIE];
   if (!refreshToken) {
@@ -180,6 +255,10 @@ exports.refresh = async (req, res) => {
       );
       clearAuthCookies(res);
       return res.status(401).json({ message: 'Account no longer exists' });
+    }
+    if ((session.sessionVersion ?? 0) !== (user.sessionVersion ?? 0)) {
+      clearAuthCookies(res);
+      return res.status(401).json({ message: 'Refresh session is no longer valid' });
     }
 
     const newRefreshToken = crypto.randomBytes(48).toString('base64url');

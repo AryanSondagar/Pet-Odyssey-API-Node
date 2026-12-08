@@ -15,6 +15,9 @@ const userSchema = new mongoose.Schema(
             type: String,
             required: true
         },
+        passwordResetTokenHash: { type: String, select: false, index: { sparse: true } },
+        passwordResetExpiresAt: { type: Date, select: false },
+        sessionVersion: { type: Number, default: 0 },
         role: {
             type: String,
             enum: ['user', 'admin'],

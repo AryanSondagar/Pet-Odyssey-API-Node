@@ -3,6 +3,14 @@ require('dotenv').config({ path: path.resolve(__dirname, '../../.env') });
 const { z } = require('zod');
 
 const optionalString = z.string().trim().min(1).optional();
+const passwordResetOrigin = z.string().trim().pipe(z.url({ protocol: /^https?$/ })).pipe(
+  z.string().refine((value) => {
+    const url = new URL(value);
+    const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    return (value === url.origin || value === `${url.origin}/`) &&
+      (url.protocol === 'https:' || isLoopback);
+  }, 'Use an HTTPS frontend origin or a local HTTP origin').transform((value) => new URL(value).origin)
+);
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).optional(),
   VERCEL: z.string().optional(),
@@ -16,6 +24,9 @@ const envSchema = z.object({
   STRIPE_SECRET_KEY: optionalString,
   STRIPE_WEBHOOK_SECRET: optionalString,
   CLIENT_ORIGIN: z.string().trim().min(1).default('http://localhost:4200'),
+  PASSWORD_RESET_ORIGIN: passwordResetOrigin.optional(),
+  PASSWORD_RESET_FROM: optionalString,
+  RESEND_API_KEY: optionalString,
   TRUST_PROXY_HOPS: z.string().regex(/^\d+$/).transform(Number).optional(),
   CLOUDINARY_URL: optionalString,
   CLOUDINARY_CLOUD_NAME: optionalString,
