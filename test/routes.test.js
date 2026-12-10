@@ -27,6 +27,7 @@ test('separates public pet endpoints from protected admin management endpoints',
   assert.deepEqual(routePaths(adoptionRoutes.adminRouter), [
     { method: 'post', path: '/' },
     { method: 'get', path: '/' },
+    { method: 'get', path: '/applications' },
     { method: 'get', path: '/:id' },
     { method: 'put', path: '/:id' },
     { method: 'delete', path: '/:id' },

@@ -180,7 +180,7 @@ exports.deletePet = async (req, res) => {
 
 exports.applyForAdoption = async (req, res) => {
   try {
-    const { petId, petName, name, email, phone, address, reason, isAdult, hasPets } = req.body;
+    const { petId, name, email, phone, address, reason, isAdult, hasPets } = req.body;
 
     if (!petId || !name || !email || !phone || !address || !reason) {
       return res.status(400).json({
@@ -199,7 +199,7 @@ exports.applyForAdoption = async (req, res) => {
 
     const application = await AdoptionApplication.create({
       petId,
-      petName,
+      petName: pet.petName,
       name,
       email,
       phone,
@@ -221,5 +221,21 @@ exports.applyForAdoption = async (req, res) => {
       success: false,
       message: error.message
     });
+  }
+};
+
+exports.listAdoptionApplications = async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+
+  try {
+    const data = await AdoptionApplication.find()
+      .select('petId petName name email phone address reason isAdult hasPets status createdAt')
+      .sort({ createdAt: -1, _id: -1 })
+      .lean();
+
+    return res.json({ success: true, data });
+  } catch (error) {
+    console.error('Unable to load adoption applications:', error.name);
+    return res.status(500).json({ success: false, message: 'Unable to load adoption applications' });
   }
 };

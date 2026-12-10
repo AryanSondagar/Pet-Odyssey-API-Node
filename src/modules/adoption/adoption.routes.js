@@ -7,7 +7,8 @@ const { createPet,
         getPetById,
         updatePet,
         deletePet,
-        applyForAdoption
+        applyForAdoption,
+        listAdoptionApplications
  } = require('./adoption.controller');
 const { protect } = require('../../common/middleware/auth.middleware');
 const { allowRoles } = require('../../common/middleware/role.middleware');
@@ -36,6 +37,7 @@ publicRouter.get("/", getAllPets);
 publicRouter.get("/:id", getPetById);
 
 adminRouter.get("/", protect, allowRoles('admin'), getAllPets);
+adminRouter.get('/applications', protect, allowRoles('admin'), listAdoptionApplications);
 adminRouter.get("/:id", protect, allowRoles('admin'), getPetById);
 
 adminRouter.put(
